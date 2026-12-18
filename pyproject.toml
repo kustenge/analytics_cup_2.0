@@ -1,0 +1,22 @@
+[project]
+name = "analytics-cup"
+version = "1.6.0"
+description = "Where and why a defence breaks: what the opponent got, where our lines broke and why, on SkillCorner open data"
+requires-python = ">=3.10"
+readme = "README.md"
+license = { file = "LICENSE.md" }
+authors = [{ name = "Mihnea Gabriel Cristea" }]
+keywords = ["football", "tracking data", "defending", "SkillCorner", "open data"]
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.0",
+    "matplotlib>=3.8",
+    "pillow>=10.0",
+    "certifi",
+]
+
+[project.scripts]
+analytics-cup = "analytics_cup.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["analytics_cup*"]

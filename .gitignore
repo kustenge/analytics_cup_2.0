@@ -1,0 +1,12 @@
+# Only the code, the README, the licence and the dependency files go to git; everything else stays local:
+# the SkillCorner data (data/), the outputs (outputs/), virtual environments, caches, tests and editor files.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE.md
+!/main.py
+!/requirements.txt
+!/pyproject.toml
+!/analytics_cup/
+/analytics_cup/*
+!/analytics_cup/*.py
