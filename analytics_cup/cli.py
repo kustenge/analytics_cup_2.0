@@ -33,8 +33,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tracking-only", action="store_true",
                    help="ignore the events and the phases of play: possessions from the tracking, shots and pressing not_available")
     p.add_argument("--no-cache", action="store_true", help="parse the tracking again")
+    p.add_argument("--figures", action="store_true",
+                   help="copy the README's two figures of the first match to figures/ (figure_1.png, figure_2.png)")
     p.add_argument("-q", "--quiet", action="store_true")
     return p
+
+
+README_FIGURES = (("2_where_it_broke.png", "figure_1.png"), ("12_decision_1.png", "figure_2.png"))
+
+
+def figures(charts_dir: Path, dest: Path) -> list:
+    """Copy the README's two figures (where the defence broke; information, decision, execution) to dest."""
+    import shutil
+    dest.mkdir(parents=True, exist_ok=True)
+    out = []
+    for src, name in README_FIGURES:
+        if (charts_dir / src).exists():
+            shutil.copyfile(charts_dir / src, dest / name)
+            out.append(dest / name)
+    return out
 
 
 def main(argv=None) -> int:
@@ -73,6 +90,10 @@ def main(argv=None) -> int:
             paths = replay.export(res, a.out / str(mid), a.replay, verbose=not a.quiet)
             if not a.quiet and paths:
                 print(f"  {len(paths)} replay(s) in {a.out / str(mid) / 'replays'}")
+        if a.figures and mid == ids[0]:
+            fig_paths = figures(a.out / str(mid) / "charts", Path("figures"))
+            if not a.quiet:
+                print(f"  README figures: {', '.join(str(x) for x in fig_paths)}")
         summaries.append(pooled.summary(res))
         del res
     if len(summaries) > 1:

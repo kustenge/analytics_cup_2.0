@@ -50,7 +50,7 @@ class Result:
 
 
 def analyse(m: Match, review: dict | None = None) -> Result:
-    pp = sequences.player_possessions(m)
+    pp = sequences.finishing_touches(m, sequences.player_possessions(m))   # v1.7.1: finishes the events miss
     poss = sequences.possessions(pp)
     sh = sequences.shots(m, pp)
     br = breakdown.find(m, pp, poss)

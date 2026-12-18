@@ -1,6 +1,6 @@
 [project]
 name = "analytics-cup"
-version = "1.6.0"
+version = "1.7.1"
 description = "Where and why a defence breaks: what the opponent got, where our lines broke and why, on SkillCorner open data"
 requires-python = ">=3.10"
 readme = "README.md"

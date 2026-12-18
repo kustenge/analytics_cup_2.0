@@ -99,6 +99,68 @@ def credit_goals(goals: pd.DataFrame, pp: pd.DataFrame, fps: float) -> pd.DataFr
     return pd.DataFrame(out, columns=cols)
 
 
+def last_touch_of(m, i_goal: int, att_home: bool, before_s: float = 8.0):
+    """(frame index, player id) of the last touch of the scoring team before the goal (frame index i_goal): the latest change of
+    the ball's velocity of goals.TOUCH_DV_MS or more with one of its outfield players within goals.TOUCH_M. (None, None) when
+    the ball is not tracked or nobody of that team is near a change."""
+    from analytics_cup import goals as G
+    a = max(0, i_goal - int(before_s * config.FPS))
+    while a < i_goal and m.period[a] != m.period[i_goal]:
+        a += 1
+    bx, by = m.bx[a:i_goal + 1], m.by[a:i_goal + 1]
+    if len(bx) < 4:
+        return None, None
+    v = np.diff(np.c_[bx, by], axis=0) * config.FPS
+    dv = np.hypot(*(v[1:] - v[:-1]).T)
+    cols = np.flatnonzero(m.side(att_home))
+    for k in np.flatnonzero(np.nan_to_num(dv) >= G.TOUCH_DV_MS)[::-1]:
+        i = a + k + 1
+        d = np.hypot(m.X[i, cols] - m.bx[i], m.Y[i, cols] - m.by[i])
+        if np.isfinite(d).any() and np.nanmin(d) <= G.TOUCH_M:
+            return i, int(m.pids[cols[int(np.nanargmin(d))]])
+    return None, None
+
+
+def finishing_touches(m, pp: pd.DataFrame) -> pd.DataFrame:
+    """v1.7.1. A goal whose finish is not in the events (a first-time finish or a deflection after a cross is often no player
+    possession, so the last possession of the scoring team ends in a pass): the finish is added as a player possession of
+    the scorer ending in a shot (`synthetic` says so), at his last touch on the tracking, so that the shot, the break of the
+    cross and the goal appear in every table and chart. Only with events and a goal credited to the scoring team."""
+    if m.events is None or m.goals is None or m.goals.empty or pp.empty:
+        return pp
+    pp = pp.copy()
+    if "synthetic" not in pp:
+        pp["synthetic"] = ""
+    cred = credit_goals(m.goals, pp, config.FPS)
+    add = []
+    for c in cred[cred["credited"]].itertuples():
+        g = m.goals.loc[c.goal]
+        att = bool(g["is_home"])
+        r = int(c.row)
+        if str(pp.at[r, "end_type"]) == "shot":
+            continue
+        i_goal = m.idx(int(g["frame_id"]))
+        if i_goal < 0:
+            continue
+        i_t, pid = last_touch_of(m, i_goal, att)
+        if i_t is None or i_t <= int(pp.at[r, "i_end"]):        # no later touch: his own possession was the finish
+            if pd.isna(g.get("scorer_id")) or int(g["scorer_id"]) == int(pp.at[r, "player_id"]):
+                pp.at[r, "end_type"] = "shot"
+                pp.at[r, "synthetic"] = "ended in the goal (no shot in the events)"
+            continue
+        if pd.notna(g.get("scorer_id")):
+            pid = int(g["scorer_id"])
+        row = {k: np.nan for k in pp.columns}
+        row.update(event_type="player_possession", player_id=pid, team_id=pp.at[r, "team_id"], frame_start=int(m.frames[i_t]),
+                   frame_end=int(m.frames[i_t]), end_type="shot", is_home=att, i_start=i_t, i_end=i_t, period=int(m.period[i_t]),
+                   synthetic="the finish of a goal, from the tracking (not in the events)")
+        add.append(row)
+    if add:
+        pp = pd.concat([pp, pd.DataFrame(add)], ignore_index=True)
+        pp = pp.sort_values(["frame_start", "frame_end"], kind="stable").reset_index(drop=True)
+    return pp
+
+
 def _from_tracking(m) -> pd.DataFrame:
     """Player possessions from the tracking (tracking-only mode): runs of consecutive frames with the same player in possession."""
     cols = ["event_type", "player_id", "team_id", "frame_start", "frame_end", "end_type"]

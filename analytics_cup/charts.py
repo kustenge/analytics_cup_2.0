@@ -1,6 +1,6 @@
 """The charts of a match, each answering one question, in the order information - decision - execution (16:9, white page).
 
-  1_episodes            How did each opponent possession end (the good defending included)?
+  1_defensive_funnel    Defensive funnel: how far did each opponent possession get, and what did the defence stop?
   2_where_it_broke      Where did the defence break, and what followed?
   3_factors             What was observed at the breaks: information, decision, execution?
   4_process             Information, decision or execution: one player, a unit or the team?
@@ -107,10 +107,12 @@ def name_pos(m, pid) -> str:
 
 def _page(title: str, subtitle: str, note: str = ""):
     fig = plt.figure(figsize=(W_IN, H_IN), dpi=DPI, facecolor="white")
-    fig.text(0.03, 0.955, title, fontsize=17, weight="bold", color=INK, va="top")
-    fig.text(0.03, 0.905, "\n".join(textwrap.wrap(subtitle, 165)), fontsize=10.5, color=INK2, va="top")
+    fig.text(0.5, 0.96, title, fontsize=17, weight="bold", color=INK, va="top", ha="center")
+    fig.text(0.5, 0.905, "\n".join(textwrap.wrap(subtitle, 178)), fontsize=10.2, color=INK2, va="top", ha="center",
+             multialignment="center")
     if note:
-        fig.text(0.03, 0.02, "\n".join(textwrap.wrap(note, 200)), fontsize=8.5, color=INK2, va="bottom")
+        fig.text(0.5, 0.015, "\n".join(textwrap.wrap(note, 190)), fontsize=8.3, color=INK2, va="bottom", ha="center",
+                 multialignment="center")
     return fig
 
 
@@ -155,50 +157,55 @@ WON_CATS = [("possession_recovered", "ball recovered"), ("progression_prevented"
             ("defensive_action_success", "won right after our pressing"), ("outcome_inconclusive", "could not be read")]
 
 
+FUNNEL = [(0, "opponent possessions", "#bdbdbd"), (1, "past our middle or back line", "#d9ef8b"),
+          (2, "into our box, or a shot", YELLOW), (3, "a shot", "#fdae61"), (4, "a shot on target", "#f46d43"), (5, "a goal", "#a50026")]
+
+
 def funnel(res, out: Path) -> Path:
-    """How did each defensive episode end? What the opponent got (each episode once), and the outcomes favourable to the
-    defence (each counted on its own)."""
+    """The defensive funnel: how many opponent possessions got at least that far (each possession once), and the outcomes
+    favourable to the defence (each counted on its own)."""
     m, ep = res.m, res.possessions
-    fig = _page("How did each opponent possession end?",
-                "Every possession of the opponent is a defensive episode. Left: the furthest the opponent got (each episode once; "
-                "green = nothing, red = a goal). Right: the outcomes favourable to the defence, each counted on its own.",
+    fig = _page("Defensive funnel: how far did the opponent get?",
+                "Left: every possession of the opponent, and how many of them got at least as far as each step (a possession that "
+                "scored also counts in every step above). Right: the outcomes favourable to the defence, each counted on its own.",
                 "Ball recovered: the next possession was ours, in open play. Progression prevented: no line broken, no box entry, no "
                 "shot, and the ball no closer to our goal at the end than at the start. A favourable outcome is not proof of good "
-                "defending (the opponent may have erred). Could not be read: the half ended, or the ball was not located. Lines are "
-                "estimated geometric groups, not the coach's lines.")
+                "defending (the opponent may have erred). Lines are estimated geometric groups, not the coach's lines.")
     for k, d in enumerate((True, False)):
         g = ep[ep["def_home"] == d] if len(ep) else ep
         n = len(g)
         top = 0.79 - 0.385 * k
-        goals = int((g["got_level"] == 5).sum()) if n else 0
-        fig.text(0.03, top + 0.035, f"{m.team(d)} defending: {n} episodes, {goals} goal{'' if goals == 1 else 's'} conceded",
-                 fontsize=13, weight="bold", color=INK)
-        ax = fig.add_axes([0.25, top - 0.30, 0.22, 0.30])
-        vals = [int((g["got_level"] == lv).sum()) if n else 0 for lv, _, _ in GOT_CATS]
-        y = np.arange(len(GOT_CATS))[::-1]
-        ax.barh(y, vals, color=[c for _, _, c in GOT_CATS], height=0.68, edgecolor="white")
+        lv = g["got_level"].to_numpy(int) if n else np.array([], int)
+        goals = int((lv == 5).sum())
+        shots = int((lv >= 3).sum())
+        fig.text(0.5, top + 0.04, f"{m.team(d)} defending: {n} possessions · {shots} to a shot conceded · {goals} to a goal conceded",
+                 fontsize=12.5, weight="bold", color=INK, ha="center")
+        ax = fig.add_axes([0.24, top - 0.30, 0.30, 0.30])
+        vals = [n if s_ == 0 else int((lv >= s_).sum()) for s_, _, _ in FUNNEL]
+        y = np.arange(len(FUNNEL))[::-1]
         mx = max(max(vals) if vals else 1, 1)
-        for yy, v in zip(y, vals):
-            ax.text(v + mx * 0.02, yy, f"{v}" + (f" ({100 * v / n:.0f} %)" if n and v else ""), va="center", fontsize=8.8, color=INK)
-        ax.set_yticks(y, [lab for _, lab, _ in GOT_CATS], fontsize=8.8)
-        ax.set_xlim(0, mx * 1.55)
-        _hbar_axes(ax)
-        if k == 0:
-            ax.set_title("What the opponent got", loc="left", fontsize=10.5, color=INK2)
-        bx = fig.add_axes([0.70, top - 0.30, 0.20, 0.30])
+        for yy, v, (_, lab, c) in zip(y, vals, FUNNEL):
+            ax.barh(yy, v, left=(mx - v) / 2, color=c, height=0.78, edgecolor="white")
+            ax.text(mx + mx * 0.04, yy, f"{v}" + (f"  ({100 * v / n:.0f} %)" if n and v else ""), va="center", fontsize=9, color=INK)
+            ax.text(-mx * 0.04, yy, lab, va="center", ha="right", fontsize=9, color=INK)
+        ax.set_xlim(-mx * 0.02, mx * 1.3)
+        ax.set_ylim(-0.6, len(FUNNEL) - 0.4)
+        ax.axis("off")
+        bx = fig.add_axes([0.70, top - 0.30, 0.18, 0.30])
         keys = [(c, lab) for c, lab in WON_CATS if not (c == "defensive_action_success" and m.events is None)]
         wv = [int((g[c] == True).sum()) if n else 0 for c, _ in keys]  # noqa: E712 - None = not decidable
         y2 = np.arange(len(keys))[::-1]
         bx.barh(y2, wv, color=[WON_COLOR if c != "outcome_inconclusive" else "#BDBDBD" for c, _ in keys], height=0.62)
         mx2 = max(max(wv) if wv else 1, 1)
         for yy, v in zip(y2, wv):
-            bx.text(v + mx2 * 0.02, yy, f"{v}" + (f" ({100 * v / n:.0f} %)" if n and v else ""), va="center", fontsize=8.8, color=INK)
+            bx.text(v + mx2 * 0.03, yy, f"{v}" + (f" ({100 * v / n:.0f} %)" if n and v else ""), va="center", fontsize=8.8, color=INK)
         bx.set_yticks(y2, [lab for _, lab in keys], fontsize=8.8)
-        bx.set_xlim(0, mx2 * 1.55)
+        bx.set_xlim(0, mx2 * 1.6)
         _hbar_axes(bx)
         if k == 0:
-            bx.set_title("Outcomes favourable to the defence", loc="left", fontsize=10.5, color=INK2)
-    return _save(fig, out, "1_episodes")
+            ax.set_title("How far the opponent got", loc="center", fontsize=10.5, color=INK2)
+            bx.set_title("Outcomes favourable to the defence", loc="center", fontsize=10.5, color=INK2)
+    return _save(fig, out, "1_defensive_funnel")
 
 
 ZONE_X = (0.0, 16.5, 35.0, np.inf)              # depth bands, metres from our goal line: box, edge of the box to 35 m, beyond
@@ -206,8 +213,8 @@ ZONE_Y = (-np.inf, -20.16, 20.16, np.inf)       # lanes: one wing, the width of 
 
 
 def zone_counts(m, g) -> tuple:
-    """(breaks, to a shot) in the 3 x 3 zones (depth from our goal line x lane) where the ball was received."""
-    n, s = np.zeros((3, 3), int), np.zeros((3, 3), int)
+    """(breaks, to a shot, to a goal) in the 3 x 3 zones (depth from our goal line x lane) where the ball was received."""
+    n, s, gl = np.zeros((3, 3), int), np.zeros((3, 3), int), np.zeros((3, 3), int)
     for r in g.itertuples():
         _, _, bx1, by1 = m.norm(bool(r.def_home), int(r.t1))
         if not (np.isfinite(bx1) and np.isfinite(by1)):
@@ -217,61 +224,108 @@ def zone_counts(m, g) -> tuple:
         i, j = min(max(i, 0), 2), min(max(j, 0), 2)
         n[i, j] += 1
         s[i, j] += int(r.level >= 2)
-    return n, s
+        gl[i, j] += int(r.level >= 4)
+    return n, s, gl
+
+
+def chain_counts(g) -> dict:
+    """Breaks, the possessions they belong to, and how many of those possessions went on to a shot / a goal (each once)."""
+    if not len(g):
+        return {"breaks": 0, "possessions": 0, "shot": 0, "goal": 0}
+    lv = g.groupby("possession")["level"].max()
+    return {"breaks": len(g), "possessions": len(lv), "shot": int((lv >= 2).sum()), "goal": int((lv >= 4).sum())}
 
 
 def where(res, out: Path) -> Path:
     m, br = res.m, res.breaks
     fig = _page("Where did the defence break, and what followed?",
-                "Our half, our goal on the left. Each zone: how many times the opponent received the ball there past our middle or "
-                "back line (red = the zone with most breaks, yellow = the average zone, green = fewest) and how many went on to a "
-                "shot. Dots: each break, coloured by what followed; an arrow for those that became a shot.",
-                "A line = the deepest (back) or second (middle) of the three bands our outfield players stood in at that moment "
-                "(estimated geometric groups, not the coach's lines). Zones: the box, from the box to 35 m, beyond 35 m (breaks "
-                "received further up are drawn at the edge); the width of the box and the two wings.")
+                "Our half, goal on the left. Zones: breaks received there (red = most, yellow = average, green = fewest). One "
+                "possession can break our lines several times: its breaks are joined by a dotted line and numbered. Solid red line: "
+                "the ball's path in a possession that scored, to the finish (ball).",
+                "Under each pitch: breaks, the possessions they belong to, and the shots and goals conceded in the match (each "
+                "possession once, with or without a break); the zone counts are breaks. A line "
+                "= the deepest (back) or second (middle) band of our outfield players at that moment (estimated geometric groups). "
+                "Zones: the box, from the box to 35 m, beyond 35 m (further up: drawn at the edge); box width and the two wings.")
     xmax = 8.0
     counts = {d: zone_counts(m, br[br["def_home"] == d] if len(br) else br) for d in (True, False)}
     allv = np.concatenate([counts[d][0].ravel() for d in (True, False)]).astype(float)
     for k, d in enumerate((True, False)):
-        ax = fig.add_axes([0.03 + 0.485 * k, 0.13, 0.455, 0.66])
+        ax = fig.add_axes([0.035 + 0.485 * k, 0.21, 0.445, 0.60])
         pitch(ax, m.L, m.W, xmax=xmax)
-        n, s = counts[d]
+        n, s_, gl = counts[d]
         cl = ryg(n.ravel(), "low", centre=float(allv.mean()), lo=float(allv.min()), hi=float(allv.max()))
-        cols = {(i, j): cl[3 * i + j] for i in range(3) for j in range(3)}
         for i in range(3):
             x0 = -m.L / 2 + ZONE_X[i]
             x1 = min(-m.L / 2 + ZONE_X[i + 1], xmax)
             for j in range(3):
                 y0, y1 = max(ZONE_Y[j], -m.W / 2), min(ZONE_Y[j + 1], m.W / 2)
-                ax.add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, color=cols[i, j], alpha=0.45, lw=0, zorder=0))
+                ax.add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, color=cl[3 * i + j], alpha=0.40, lw=0, zorder=0))
                 ax.add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, ec="white", lw=2, zorder=1))
-                ax.text((x0 + x1) / 2, y1 - 2.2, f"{n[i, j]}", ha="center", va="top", fontsize=15, weight="bold", color=INK, zorder=2)
+                ax.text((x0 + x1) / 2, y1 - 1.8, f"{n[i, j]}", ha="center", va="top", fontsize=14, weight="bold", color=INK, zorder=2)
                 if n[i, j]:
-                    ax.text((x0 + x1) / 2, y1 - 7.0, f"{s[i, j]} to a shot", ha="center", va="top", fontsize=8, color=INK, zorder=2)
-        g = br[br["def_home"] == d] if len(br) else br
-        for r in g.itertuples():
-            _, _, bx1, by1 = m.norm(d, int(r.t1))
-            if not np.isfinite(bx1):
+                    ax.text((x0 + x1) / 2, y1 - 6.6, f"{s_[i, j]} shot · {gl[i, j]} goal", ha="center", va="top", fontsize=7.6,
+                            color=INK, zorder=2)
+        g = br[br["def_home"] == d].sort_values("t1") if len(br) else br
+        ga = res.goal_attribution
+        goal_pos = set()
+        for r in ga[ga["attributed"].astype(bool) & (ga["scoring"] == m.team(not d))].itertuples() if len(ga) else []:
+            goal_pos.add(r.episode)                          # the goal's sequence: the ball's path, solid, to the finish
+            ep = res.possessions[res.possessions["possession"] == r.episode]
+            if ep.empty:
                 continue
-            bx1 = min(bx1, xmax)
-            if r.level >= 2 and r.kind == "pass":
-                _, _, bx0, by0 = m.norm(d, int(r.t0))
-                if np.isfinite(bx0):
-                    ax.annotate("", (bx1, by1), (min(bx0, xmax), by0), arrowprops=dict(arrowstyle="-|>", color=INK2, lw=0.9), zorder=3)
-            if r.level >= 4:
-                ball_icon(ax, bx1, by1, 170)
-            else:
-                ax.scatter(bx1, by1, s=55, marker="o" if r.line_no == 2 else "^", color=LEVEL_COLOR[int(r.level)],
-                           edgecolor=INK, linewidth=0.7, zorder=4)
-        shots = int((g["level"] >= 2).sum()) if len(g) else 0
-        goals = int((g["level"] >= 4).sum()) if len(g) else 0
-        ax.set_title(f"{m.team(d)} defending: {len(g)} breaks · {shots} to a shot · {goals} to a goal", loc="left", fontsize=12,
-                     weight="bold", color=INK)
-    handles = [Line2D([], [], marker="o", ls="", color=LEVEL_COLOR[k], markeredgecolor=INK, markersize=8, label=LEVEL_NAME[k])
-               for k in (1, 2, 3)] + [ball_handle("goal")]
-    handles += [Line2D([], [], marker="o", ls="", color="#bbb", markersize=7, label="middle line broken"),
-                Line2D([], [], marker="^", ls="", color="#bbb", markersize=7, label="back line broken")]
-    fig.legend(handles=handles, loc="lower center", ncol=6, frameon=False, bbox_to_anchor=(0.5, 0.075), fontsize=9.5)
+            i0, i_g = m.idx(int(ep["frame_start"].iloc[0])), m.idx(int(r.frame_id))
+            if i0 < 0 or i_g < 0:
+                continue
+            idx = np.arange(i0, i_g + 1, max(1, int(config.FPS / 5)))
+            sgn = np.array([m.sign(d, int(i)) for i in idx])
+            xs, ys = m.bx[idx] * sgn, m.by[idx] * sgn
+            ok = np.isfinite(xs) & np.isfinite(ys)
+            ax.plot(xs[ok], ys[ok], color="#a50026", lw=2.2, alpha=0.9, zorder=3, solid_capstyle="round", clip_on=True)
+            fin = ok & (xs > -m.L / 2)                       # the finish: the last point on the pitch
+            if fin.any():
+                ball_icon(ax, xs[fin][-1], ys[fin][-1], 170)
+                ax.text(xs[fin][-1] + 1.6, ys[fin][-1] - 2.4 - 2.6 * (len(goal_pos) - 1), f"goal {r.clock}", fontsize=7.5,
+                        weight="bold", color="#a50026", zorder=8,
+                        bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.8))
+        for pos, seq in (g.groupby("possession") if len(g) else []):
+            pts = []
+            for r in seq.itertuples():
+                _, _, bx1, by1 = m.norm(d, int(r.t1))
+                if np.isfinite(bx1):
+                    pts.append((min(bx1, xmax), by1, r))
+            if not pts:
+                continue
+            lev = int(seq["level"].max())
+            if len(pts) > 1 and pos not in goal_pos:
+                ax.plot([p_[0] for p_ in pts], [p_[1] for p_ in pts], color=INK2, lw=1, ls=":", zorder=3)
+            for q, (x, y, r) in enumerate(pts):
+                ax.scatter(x, y, s=50, marker="o" if r.line_no == 2 else "^", color=LEVEL_COLOR[lev], edgecolor=INK,
+                           linewidth=0.7, zorder=4)
+                if len(pts) > 1:
+                    ax.text(x + 1.1, y + 1.1, f"{q + 1}", fontsize=7, color=INK, zorder=6)
+        c = chain_counts(g)
+        e_ = res.possessions[res.possessions["def_home"] == d] if len(res.possessions) else res.possessions
+        if len(e_):                                          # shots and goals of every possession, with a break or not
+            c["shot"], c["goal"] = int((e_["got_level"] >= 3).sum()), int((e_["got_level"] >= 5).sum())
+        ax.set_title(f"{m.team(d)} defending", loc="center", fontsize=12.5, weight="bold", color=INK)
+        fx = fig.add_axes([0.035 + 0.485 * k, 0.135, 0.445, 0.05])
+        steps = [(f"{c['breaks']} breaks", "#e0e0e0"), (f"{c['possessions']} possessions", "#d9ef8b"),
+                 (f"{c['shot']} shot{'s' if c['shot'] != 1 else ''} conceded", "#fdae61"),
+                 (f"{c['goal']} goal{'s' if c['goal'] != 1 else ''} conceded", "#a50026")]
+        for q, (t_, cc) in enumerate(steps):
+            fx.add_patch(plt.Rectangle((q, 0.1), 0.94, 0.8, color=cc, lw=0))
+            fx.text(q + 0.47, 0.5, t_, ha="center", va="center", fontsize=8.2, color=text_on(cc), weight="bold")
+            if q < 3:
+                fx.text(q + 0.97, 0.5, "›", ha="center", va="center", fontsize=11, color=INK2)
+        fx.set_xlim(0, 4)
+        fx.set_ylim(0, 1)
+        fx.axis("off")
+    handles = [Line2D([], [], marker="o", ls="", color=LEVEL_COLOR[k], markeredgecolor=INK, markersize=8, label=f"possession: {LEVEL_NAME[k]}")
+               for k in (1, 2, 3, 4)] + [Line2D([], [], color="#a50026", lw=2.2, label="goal: ball path"), ball_handle("finish")]
+    handles += [Line2D([], [], marker="o", ls="", color="#bbb", markersize=7, label="middle line"),
+                Line2D([], [], marker="^", ls="", color="#bbb", markersize=7, label="back line")]
+    fig.legend(handles=handles, loc="lower center", ncol=8, frameon=False, bbox_to_anchor=(0.5, 0.075), fontsize=8.2,
+               columnspacing=1.0, handletextpad=0.4)
     return _save(fig, out, "2_where_it_broke")
 
 
@@ -290,9 +344,8 @@ def causes(res, out: Path) -> Path:
     m, br = res.m, res.breaks
     rows = _factor_rows(br)
     fig = _page("What was observed at the breaks: information, decision, execution?",
-                "For each factor: at how many of the breaks where it could be judged was it present (bar, %). Red = the most frequent "
-                "factor on the page, yellow = the average, green = the least frequent. Read top to bottom: what the defenders could "
-                "know, what they chose, how they did it. Observed in the movements, not proven.",
+                "Each factor: the share of the breaks where it could be judged at which it was present (red = most frequent, "
+                "yellow = average, green = least), and how many of those breaks went on to a shot and to a goal conceded.",
                 f"Pressing distance R = {res.press['value']:.1f} m, measured on this match (9 of 10 pressing actions start closer). "
                 "Judged: data available and the question arose (e.g. 'beaten one against one' only on a run with the ball). Player / "
                 "unit / team: who the factor is about. Factors never judgeable on this match (e.g. body pose on a match without it) "
@@ -304,7 +357,8 @@ def causes(res, out: Path) -> Path:
             for k in ks:
                 ev = int(g[k + "_state"].isin(["present", "absent"]).sum()) if len(g) else 0
                 pct[(d, k)] = (100 * int(g[k].sum()) / ev if ev else np.nan, int(g[k].sum()) if len(g) else 0, ev,
-                               int((g[k].astype(bool) & (g["level"] >= 2)).sum()) if len(g) else 0)
+                               int((g[k].astype(bool) & (g["level"] >= 2)).sum()) if len(g) else 0,
+                               int((g[k].astype(bool) & (g["level"] >= 4)).sum()) if len(g) else 0)
     vals = np.array([v[0] for v in pct.values()], float)
     # y positions: a header line per process, then its factors
     ys, labels, y = [], [], 0.0
@@ -316,7 +370,7 @@ def causes(res, out: Path) -> Path:
             y -= 1
         y -= 0.4
     for k_, d in enumerate((True, False)):
-        ax = fig.add_axes([0.30 + 0.36 * k_, 0.12, 0.28, 0.70])
+        ax = fig.add_axes([0.31 + 0.355 * k_, 0.12, 0.25, 0.70])
         keys = [(k, yy) for t, k, yy in ys if t == "f"]
         v = np.array([pct[(d, k)][0] for k, _ in keys], float)
         cols = ryg(v, "low", centre=float(np.nanmean(vals)) if np.isfinite(vals).any() else None,
@@ -324,20 +378,19 @@ def causes(res, out: Path) -> Path:
                    hi=float(np.nanmax(vals)) if np.isfinite(vals).any() else None)
         for (k, yy), val, col in zip(keys, v, cols):
             ax.barh(yy, 100, color="#f3f3f3", height=0.66, zorder=0)
-            _, n, ev, sh = pct[(d, k)]
+            _, n, ev, sh, gl = pct[(d, k)]
             if ev:
                 ax.barh(yy, val, color=col, height=0.66, zorder=1)
-                ax.text(102, yy, f"{val:.0f} %  ({n} of {ev}" + (f", {sh} to a shot)" if sh else ")"), va="center", fontsize=8.4,
-                        color=INK)
+                ax.text(102, yy, f"{val:.0f} %  {n} of {ev} · {sh} shot · {gl} goal", va="center", fontsize=8.2, color=INK)
             else:
                 ax.text(2, yy, "not judged", va="center", fontsize=8.2, color=INK2)
         for t, p, yy in ys:
             if t == "h":
                 ax.axhline(yy - 0.45, color=GRID, lw=0.8)
-        ax.set_xlim(0, 150)
+        ax.set_xlim(0, 160)
         ax.set_ylim(y + 0.2, 0.8)
         ax.axis("off")
-        ax.set_title(f"{m.team(d)} defending ({len(br[br['def_home'] == d]) if len(br) else 0} breaks)", loc="left", fontsize=12,
+        ax.set_title(f"{m.team(d)} defending ({len(br[br['def_home'] == d]) if len(br) else 0} breaks)", loc="center", fontsize=12,
                      weight="bold", color=INK)
         if k_ == 0:                                           # the labels, once, left of the first panel
             for t, k, yy in ys:
@@ -349,49 +402,68 @@ def causes(res, out: Path) -> Path:
     return _save(fig, out, "3_factors")
 
 
+def process_cells(br, d) -> dict:
+    """(tier, process) -> (breaks with a factor of that cell present, of them to a shot, to a goal, breaks where one could be
+    judged, the factors judged at least once, the factors never judgeable)."""
+    from analytics_cup.causes import KEYS as K
+    g = br[br["def_home"] == d] if len(br) else br
+    out = {}
+    for i, t in enumerate(TIERS):
+        for j, p in enumerate(PROCESSES):
+            ks = [k for k in K if LEVEL[k] == t and PROCESS[k] == p]
+            if not len(g):
+                out[(i, j)] = (0, 0, 0, 0, [], ks)
+                continue
+            st = g[[k + "_state" for k in ks]].isin(["present", "absent"])
+            hit = g[ks].astype(bool).any(axis=1)
+            ev = st.any(axis=1)
+            used = [k for k in ks if st[k + "_state"].any()]
+            out[(i, j)] = (int(hit.sum()), int((hit & (g["level"] >= 2)).sum()), int((hit & (g["level"] >= 4)).sum()), int(ev.sum()),
+                           used, [k for k in ks if k not in used])
+    return out
+
+
 def process(res, out: Path) -> Path:
-    m, t = res.m, res.ida
+    m, br = res.m, res.breaks
+    cells = {d: process_cells(br, d) for d in (True, False)}
+    never = sorted({LABEL[k] for d in cells for c in cells[d].values() for k in c[5]}
+                   - {LABEL[k] for d in cells for c in cells[d].values() for k in c[4]})
+    pose = "with body pose" if m.head is not None else "no body pose, so the head and chest factors are not available"
     fig = _page("Information, decision or execution: one player, a unit or the team?",
-                "Each cell: of the breaks where at least one factor of that kind could be judged, how many had one present (and how "
-                "many of those went on to a shot). Red = the highest share on the page, yellow = the average, green = the lowest. "
-                "0 = judged and never observed, not missing data.",
-                "Information: blind side, receiver on the blind side of the whole line, head turned away, head not turned to his "
-                "man for 3 s, no head turned to the receiver (head and chest: body pose only). Decision: did not go with his man, "
-                "nobody pressed, no single marker, pressed without cover, lines apart, outnumbered. Execution: too late, beaten one "
-                "against one, man behind his chest, runner kept onside, back line not dropping, block did not shift with the ball. "
-                "Not judged: no factor of that kind could be evaluated (missing data, or the question did not arise).")
-    cells = {}
-    for d in (True, False):
-        g = t[t["defending"] == m.team(d)] if len(t) else t
-        for r in g.itertuples():
-            cells[(d, TIERS.index(r.tier), PROCESSES.index(r.process))] = (r.breaks, r.to_shot, r.evaluated)
-    shares = np.array([100 * b / e if e else np.nan for b, _, e in cells.values()], float)
+                "A break counts once in a cell when at least one factor of that kind (list below) was present, out of the breaks "
+                "where one could be judged; then how many went on to a shot and a goal conceded. 0 = judged, never observed.",
+                "Player: information = blind side (+ head away, head not turned for 3 s: pose); decision = did not go with his man; "
+                "execution = too late, beaten 1 v 1 (+ man behind his chest: pose). Unit: information = receiver on the blind side of "
+                "the whole line; decision = nobody pressed, no single marker, no cover, lines apart; execution = runner kept onside, "
+                "back line not dropping. Team: information = no head turned to the receiver (pose); decision = outnumbered; "
+                f"execution = block did not shift. This match: {pose}."
+                + (f" Never judgeable here: {', '.join(never)}." if never else ""))
+    shares = np.array([100 * c[0] / c[3] if c[3] else np.nan for d in cells for c in cells[d].values()], float)
     fin = np.isfinite(shares)
     for k, d in enumerate((True, False)):
-        ax = fig.add_axes([0.10 + 0.47 * k, 0.17, 0.36, 0.60])
-        for i in range(3):
-            for j in range(3):
-                b, s, e = cells.get((d, i, j), (0, 0, 0))
-                v = 100 * b / e if e else np.nan
-                col = ryg([v], "low", centre=float(np.nanmean(shares)) if fin.any() else None,
-                          lo=float(np.nanmin(shares)) if fin.any() else None, hi=float(np.nanmax(shares)) if fin.any() else None)[0]
-                ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, color=col, ec="white", lw=3))
-                if not e:
-                    txt, fs = "not judged", 10
-                elif not b:
-                    txt, fs = f"0 of {e}\nnever observed", 11
-                else:
-                    txt, fs = f"{b} of {e}  ({v:.0f} %)" + (f"\n{s} to a shot" if s else ""), 11.5
-                ax.text(j, i, txt, ha="center", va="center", fontsize=fs, color=text_on(col) if e else INK2)
+        ax = fig.add_axes([0.12 + 0.47 * k, 0.21, 0.34, 0.57])
+        for (i, j), (b, s_, gl, e, used, _) in cells[d].items():
+            v = 100 * b / e if e else np.nan
+            col = ryg([v], "low", centre=float(np.nanmean(shares)) if fin.any() else None,
+                      lo=float(np.nanmin(shares)) if fin.any() else None, hi=float(np.nanmax(shares)) if fin.any() else None)[0]
+            ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, color=col, ec="white", lw=3))
+            if not e:
+                txt, fs = "not judged", 10
+            elif not b:
+                txt, fs = f"0 of {e}\nnever observed", 10.5
+            else:
+                txt, fs = f"{b} of {e}  ({v:.0f} %)\n{s_} shot · {gl} goal", 10.5
+            ax.text(j, i, txt, ha="center", va="center", fontsize=fs, color=text_on(col) if e else INK2)
         ax.set_xlim(-0.5, 2.5)
         ax.set_ylim(2.5, -0.5)
         ax.set_xticks(range(3), [p.capitalize() for p in PROCESSES], fontsize=11)
         ax.set_yticks(range(3), ["One player", "A unit", "The team"], fontsize=11)
         ax.tick_params(length=0)
-        for s_ in ax.spines.values():
-            s_.set_visible(False)
-        n = int(t[t["defending"] == m.team(d)]["of_breaks"].iloc[0]) if len(t) and (t["defending"] == m.team(d)).any() else 0
-        ax.set_title(f"{m.team(d)} defending: {n} breaks", loc="left", fontsize=12, weight="bold", color=INK)
+        for s2 in ax.spines.values():
+            s2.set_visible(False)
+        c = chain_counts(br[br["def_home"] == d] if len(br) else br)
+        ax.set_title(f"{m.team(d)} defending: {c['breaks']} breaks · {c['shot']} to a shot · {c['goal']} to a goal",
+                     loc="center", fontsize=11.5, weight="bold", color=INK)
     return _save(fig, out, "4_process")
 
 
@@ -414,7 +486,7 @@ def players(res, out: Path, top: int = 9) -> Path:
             g = g.assign(o=g["involved"] + g["won_ball"]).sort_values(["o", "involved"], ascending=False).head(top)
         if g.empty:
             ax.axis("off")
-            ax.set_title(f"{m.team(d)} defending: no defender to show", loc="left", fontsize=12, weight="bold")
+            ax.set_title(f"{m.team(d)} defending: no defender to show", loc="center", fontsize=12, weight="bold")
             continue
         y = np.arange(len(g))[::-1]
         won, wp = g["won_ball"].to_numpy(float), g["won_after_press"].to_numpy(float)
@@ -438,7 +510,7 @@ def players(res, out: Path, top: int = 9) -> Path:
         ax.set_yticks(y, labels, fontsize=9.3)
         ax.set_xlim(-span * 1.75, span * 2.6)
         _hbar_axes(ax)
-        ax.set_title(f"{m.team(d)} defending", loc="left", fontsize=12, weight="bold", color=INK)
+        ax.set_title(f"{m.team(d)} defending", loc="center", fontsize=12, weight="bold", color=INK)
     handles = [Patch(color=WON_COLOR, label="ball won")]
     handles += [Patch(color=c, label=l) for (_, l), c in zip(cats, colors)]
     fig.legend(handles=handles, loc="lower center", ncol=7, frameon=False, bbox_to_anchor=(0.5, 0.065), fontsize=9.5)
@@ -490,7 +562,7 @@ def _frame(ax, m, d, i, br_row, label, window, names: bool = True):
             ax.plot([x, x], [-m.W / 2, m.W / 2], color=DEF_COLOR, lw=1.2, ls=ls, alpha=0.8)
     ax.set_xlim(*window[0])
     ax.set_ylim(*window[1])
-    ax.set_title(label, loc="left", fontsize=10, color=INK)
+    ax.set_title(label, loc="center", fontsize=10, color=INK)
 
 
 def pd_notna(v) -> bool:
@@ -535,39 +607,38 @@ def block_height(res, out: Path) -> Path | None:
     if t is None or t.empty or m.phases is None:
         return None
     fig = _page("Which way of defending let the opponent through most often?",
-                "Breaks of our middle or back line per 10 minutes spent in each block (SkillCorner phases of play, the block at "
-                "the moment the ball was played). Red = the most per 10 minutes on the page, yellow = the average, green = the fewest. "
-                "Hatched: those that went on to a shot.",
+                "Every break of our middle or back line, by the block we were in when the ball was played (SkillCorner phases of "
+                "play): how many, how many of them went on to a shot conceded (and what share) and to a goal conceded.",
                 "Back line: the median distance of our back line from its goal line in that block, measured on the tracking (a check "
-                "of the label: a high block should sit higher). Transition: defending transition or quick break, the ball just lost.")
+                "of the label: a high block should sit higher). Minutes: time spent in that block while the opponent had the ball. "
+                "Transition: defending transition or quick break, the ball just lost.")
     from analytics_cup.blocks import ORDER
-    allv = t[t["minutes"].fillna(0) > 0]["breaks_per_10min"].to_numpy(float)
-    fin = np.isfinite(allv)
-    centre, lo_, hi_ = ((float(allv[fin].mean()), float(allv[fin].min()), float(allv[fin].max())) if fin.any() else (None, None, None))
+    top = max(float(t["breaks"].max()) if len(t) else 1, 1)
     for k, d in enumerate((True, False)):
-        ax = fig.add_axes([0.13 + 0.49 * k, 0.15, 0.25, 0.66])
-        g = t[(t["def_home"] == d) & (t["minutes"].fillna(0) > 0)].copy()
+        ax = fig.add_axes([0.11 + 0.47 * k, 0.17, 0.15, 0.62])
+        g = t[(t["def_home"] == d) & ((t["minutes"].fillna(0) > 0) | (t["breaks"] > 0))].copy()
         g["o"] = g["block"].map({b: i for i, b in enumerate(ORDER)})
         g = g.sort_values("o")
         y = np.arange(len(g))[::-1]
-        ax.barh(y, g["breaks_per_10min"].fillna(0), color=ryg(g["breaks_per_10min"], "low", centre=centre, lo=lo_, hi=hi_),
-                height=0.6)
-        ax.barh(y, g["shots_after_break_per_10min"].fillna(0), color="none", edgecolor=INK, hatch="////", lw=0, height=0.6)
-        top = max(float(g["breaks_per_10min"].max()) if len(g) else 1, 1)
+        b_, s_, gl = (g["breaks"].to_numpy(int), g["to_shot"].to_numpy(int), g["goals"].to_numpy(int))
+        ax.barh(y, b_ - s_, color=LEVEL_COLOR[1], height=0.6, edgecolor="white")
+        ax.barh(y, s_ - gl, left=b_ - s_, color=LEVEL_COLOR[3], height=0.6, edgecolor="white")
+        ax.barh(y, gl, left=b_ - gl, color=LEVEL_COLOR[4], height=0.6, edgecolor="white")
         for yy, r in zip(y, g.itertuples()):
+            share = f" ({100 * r.to_shot / r.breaks:.0f} %)" if r.breaks else ""
             bl = f" · back line {r.back_line_m:.0f} m" if np.isfinite(r.back_line_m) else ""
-            ax.text((r.breaks_per_10min if np.isfinite(r.breaks_per_10min) else 0) + top * 0.02, yy,
-                    f"{r.breaks_per_10min:.1f} per 10 min\n{r.breaks} break{'' if r.breaks == 1 else 's'} in "
-                    f"{_minutes(r.minutes)}{bl}",
-                    va="center", fontsize=8.5, color=INK)
+            ax.text(r.breaks + top * 0.03, yy, f"{r.breaks} break{'' if r.breaks == 1 else 's'} · {r.to_shot} to a shot{share} · "
+                    f"{r.goals} to a goal\n{_minutes(r.minutes)} in this block{bl}", va="center", fontsize=8.4, color=INK)
         ax.set_yticks(y, list(g["block"]), fontsize=10.5)
-        ax.set_xlim(0, top * 2.2)
-        ax.set_xticks([])
-        ax.spines["bottom"].set_visible(False)
-        ax.set_title(f"{m.team(d)} defending", loc="left", fontsize=12, weight="bold", color=INK)
-    fig.legend(handles=[Patch(color=YELLOW, label="breaks per 10 min"), Patch(facecolor="white", edgecolor=INK, hatch="////",
-                                                                            label="of which went on to a shot")],
-               loc="lower center", ncol=2, frameon=False, bbox_to_anchor=(0.5, 0.065), fontsize=9.5)
+        ax.set_xlim(0, top * 1.04)
+        ax.set_ylim(-0.6, max(len(g), 1) - 0.4)
+        _hbar_axes(ax)
+        ax.axvline(0, color=INK2, lw=0.8)
+        ax.set_title(f"{m.team(d)} defending: {int(b_.sum())} breaks · {int(s_.sum())} to a shot · {int(gl.sum())} to a goal",
+                     loc="center", fontsize=11.5, weight="bold", color=INK, x=1.25)
+    fig.legend(handles=[Patch(color=LEVEL_COLOR[1], label="break, no shot"), Patch(color=LEVEL_COLOR[3], label="to a shot conceded"),
+                        Patch(color=LEVEL_COLOR[4], label="to a goal conceded")],
+               loc="lower center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 0.075), fontsize=9.5)
     return _save(fig, out, "7_block_height")
 
 
@@ -596,7 +667,7 @@ def body_pose(res, out: Path) -> Path | None:
         ax.set_xlim(0, float(g["head_turns_per_min"].max()) * 1.6 + 0.1)
         ax.set_xlabel("head turns away from the ball per minute", color=INK2)
         ax.legend(handles=[Patch(color=c, label=k) for k, c in team_color.items()], loc="lower right", frameon=False, fontsize=9)
-    ax.set_title("Head turns away from the ball, per minute", loc="left", fontsize=12, weight="bold", color=INK)
+    ax.set_title("Head turns away from the ball, per minute", loc="center", fontsize=12, weight="bold", color=INK)
     bx = fig.add_axes([0.56, 0.22, 0.40, 0.50])
     g = br[(br["kind"] == "pass") & br["check_known"]] if len(br) else br
     rng = np.random.default_rng(0)
@@ -613,7 +684,7 @@ def body_pose(res, out: Path) -> Path | None:
     bx.set_ylim(-0.6, 1.6)
     bx.set_xlim(-0.2, 4.7)
     bx.set_xlabel("time since the marker's head last pointed to his man (within 90 deg), at the pass", color=INK2)
-    bx.set_title("When had the marker's head last turned to his man?", loc="left", fontsize=12, weight="bold", color=INK)
+    bx.set_title("When had the marker's head last turned to his man?", loc="center", fontsize=12, weight="bold", color=INK)
     bx.legend(handles=[Patch(color=LEVEL_COLOR[k], label=LEVEL_NAME[k]) for k in (1, 2, 3, 4)], loc="upper center",
               bbox_to_anchor=(0.45, -0.22), ncol=4, frameon=False, fontsize=9)
     return _save(fig, out, "8_body_pose")
@@ -650,8 +721,8 @@ def information_pages(res, out: Path) -> list:
                     "each column on its own scale. A head direction is a proxy, not proof of what he saw (experimental).",
                     "From SkillCorner's body pose. Head to X: X within 90 deg of where his head points. In front of his chest: within "
                     "90 deg of the direction his chest faces. Nearest attacker: the attacking outfield player closest to him at that "
-                    "moment. Blank: under 3 s of known head in that bin (off the pitch, or no skeleton). Deepest players at the top.")
-        ax = fig.add_axes([0.16, 0.12, 0.47, 0.70])
+                    "moment. Blank: under 3 s of known head in that bin (off the pitch, or no skeleton). Deepest players at the top. Grey dotted lines: goals conceded.")
+        ax = fig.add_axes([0.15, 0.12, 0.46, 0.64])
         fin = np.isfinite(M)
         lo_, hi_, c_ = (float(M[fin].min()), float(M[fin].max()), float(M[fin].mean())) if fin.any() else (0, 100, 50)
         norm = TwoSlopeNorm(vcenter=c_, vmin=min(lo_, c_ - 1e-6), vmax=max(hi_, c_ + 1e-6))
@@ -660,16 +731,32 @@ def information_pages(res, out: Path) -> list:
             for j in range(M.shape[1]):
                 if np.isfinite(M[i, j]):
                     ax.text(j, i, f"{M[i, j]:.0f}", ha="center", va="center", fontsize=7.5, color=text_on(RYG(norm(M[i, j]))))
+        from analytics_cup.sight import _bin, BIN_S
+        gls = m.goals if m.goals is not None else pd.DataFrame()
+        for gg in gls.itertuples() if len(gls) else []:                # goals conceded by this team: grey dotted lines
+            if bool(gg.is_home) == d:
+                continue
+            i_ = m.idx(int(gg.frame_id))
+            if i_ < 0:
+                continue
+            b_ = _bin(m.period[i_], m.game_s[i_])
+            if b_ not in bins:
+                continue
+            frac = float(np.clip((m.game_s[i_] - b_ * BIN_S) / BIN_S, 0.02, 0.98))
+            x_ = bins.index(b_) - 0.5 + frac
+            ax.axvline(x_, color="#7a7a7a", lw=1.2, ls=(0, (2, 3)), zorder=5)
+            ax.text(x_, -0.45, f"goal {gg.clock}", ha="center", va="top", fontsize=7.2, color=INK2, zorder=6,
+                    bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.85))
         names = [name(m, p) for p in order]
         ax.set_yticks(range(len(order)), names, fontsize=8.5)
         ax.set_xticks(range(len(bins)), [bin_label(b) for b in bins], fontsize=7.5, rotation=45, ha="right")
         ax.tick_params(length=0)
         for s_ in ax.spines.values():
             s_.set_visible(False)
-        ax.set_title("Head towards the ball and the nearest attacker at once (%)", loc="left", fontsize=11, weight="bold", color=INK)
+        ax.set_title("Head towards the ball and the nearest attacker at once (%)", loc="center", fontsize=11, weight="bold", color=INK)
         cols = [("head_to_ball", "head to\nball"), ("head_to_man", "head to\nattacker"), ("head_to_both", "both"),
                 ("ball_in_front", "ball in front\nof chest"), ("man_in_front", "attacker in\nfront of chest")]
-        bx = fig.add_axes([0.66, 0.12, 0.25, 0.70])
+        bx = fig.add_axes([0.64, 0.12, 0.21, 0.64])
         T = tot[[c for c, _ in cols]].to_numpy(float)
         for j in range(T.shape[1]):                          # each column on its own scale: red lowest, green highest
             colj = ryg(T[:, j], "high")
@@ -688,7 +775,7 @@ def information_pages(res, out: Path) -> list:
         for i, p in enumerate(order):
             if p in sc.index:
                 bx.text(len(cols) - 0.35, i, f"{sc[p]:.1f} head turns/min", va="center", fontsize=8, color=INK2)
-        bx.set_title("Match (%)", loc="left", fontsize=11, weight="bold", color=INK, pad=28)
+        bx.set_title("Match (%)", loc="center", fontsize=11, weight="bold", color=INK, pad=30)
         paths.append(_save(fig, out, f"9_information_{m.team(d)}"))
     return paths
 
@@ -748,7 +835,7 @@ def pressure(res, out: Path) -> Path | None:
                    ("not available", int((pr["cover"] == "cover_not_available").sum()), LIGHT)]
             _stack(ax, 0, cov, len(pr), "cover of\nthe presser")
         left_out = len(g) - len(ev)
-        ax.set_title(f"{m.team(d)} defending" + (f" ({left_out} spells not evaluated)" if left_out else ""), loc="left",
+        ax.set_title(f"{m.team(d)} defending" + (f" ({left_out} spells not evaluated)" if left_out else ""), loc="center",
                      fontsize=12, weight="bold", color=INK)
     handles = [Patch(color=GOOD, label="pressed / ball won / cover"), Patch(color=NEUTRAL, label="kept, no line broken"),
                Patch(color=BAD, label="line broken / no cover"), Patch(color=WORSE, label="shot"),
@@ -783,7 +870,7 @@ def goal_mouth(res, out: Path) -> Path | None:
     col = lambda v: NA_COLOR if not np.isfinite(v) else RYG(1 - norm(v))  # noqa: E731 - exposed = bad
     thirds = [(-HALF, -HALF / 3, "left third"), (-HALF / 3, HALF / 3, "centre"), (HALF / 3, HALF, "right third")]
     for k, d in enumerate((True, False)):
-        ax = fig.add_axes([0.04 + 0.48 * k, 0.26, 0.44, 0.58])
+        ax = fig.add_axes([0.04 + 0.48 * k, 0.36, 0.44, 0.50])
         p = prof[prof["def_home"] == d] if len(prof) else prof
         sm = gm["summary"][gm["summary"]["def_home"] == d].iloc[0]
         vals = p["open_pct"].to_numpy(float) if len(p) else np.full(len(CENTRES), np.nan)
@@ -801,23 +888,40 @@ def goal_mouth(res, out: Path) -> Path | None:
         ax.axhline(0, color="#9aa0a6", lw=1)
         g = sh[sh["def_home"] == d] if len(sh) else sh
         g = g[np.isfinite(g["aim_y_m"].astype(float))] if len(g) else g
-        last = {}                                           # row -> the last y drawn on it, so that close shots do not overlap
-        for r in g.sort_values("aim_y_m").itertuples() if len(g) else []:
-            y = float(np.clip(r.aim_y_m, -HALF - 1.6, HALF + 1.6))
-            row = next((k_ for k_ in range(4) if y - last.get(k_, -np.inf) > 0.75), 3)
-            last[row] = y
-            yy = -0.42 - 0.62 * row
+        last, gl_rows = {}, {}                               # row -> the last y drawn on it, so that close marks do not overlap
+        gs = g.sort_values("aim_y_m") if len(g) else g
+        for r in gs.itertuples() if len(gs) else []:         # goals first, on their own rows
             if r.goal:
+                y = float(np.clip(r.aim_y_m, -HALF - 1.6, HALF + 1.6))
+                gl_rows[r.Index] = next(k_ for k_ in range(10) if y - last.get(k_, -np.inf) > 1.8)
+                last[gl_rows[r.Index]] = y
+        ng = max(gl_rows.values()) + 1 if gl_rows else 0
+        for r in gs.itertuples() if len(gs) else []:
+            y = float(np.clip(r.aim_y_m, -HALF - 1.6, HALF + 1.6))
+            if r.goal:
+                row = gl_rows[r.Index]
+            else:
+                row = next((k_ for k_ in range(ng, ng + 3) if y - last.get(k_, -np.inf) > 0.75), ng + 2)
+                last[row] = y
+            yy = -0.42 - 0.58 * row
+            if r.goal:                                       # a goal: highlighted where it went in, and below with its clock
+                yin = float(np.clip(r.aim_y_m, -HALF + 0.3, HALF - 0.3))
+                ax.plot([y, yin], [yy + 0.15, 0.35], color="#a50026", lw=1.4, ls="--", zorder=4)
+                ax.add_patch(plt.Circle((yin, 0.35), 0.33, color="#a50026", alpha=0.25, zorder=5))
+                ball_icon(ax, yin, 0.35, 170, zorder=8)
                 ball_icon(ax, y, yy, 190)
+                ax.text(y, yy - 0.2, f"GOAL {r.clock} · {r.exposed_pct:.0f} %", ha="center", va="top", fontsize=7.6, weight="bold",
+                        color="#a50026", zorder=9)
+                continue
             else:
                 lev = 3 if r.on_target else 2
                 ax.scatter(y, yy, marker="^", s=95, color=LEVEL_COLOR[lev], edgecolor=INK, linewidth=0.7, zorder=3)
             ax.text(y, yy - 0.2, f"{r.exposed_pct:.0f} %", ha="center", va="top", fontsize=7.6, color=INK)
         ax.set_xlim(-HALF - 1.9, HALF + 1.9)
-        ax.set_ylim(-2.3, 2.75)
+        ax.set_ylim(-2.9, 2.75)
         ax.set_aspect("equal")
         ax.axis("off")
-        ax.set_title(f"{m.team(d)} defending", loc="left", fontsize=12, weight="bold", color=INK)
+        ax.set_title(f"{m.team(d)} defending", loc="center", fontsize=12, weight="bold", color=INK)
         if np.isfinite(sm["hidden_with_keeper_pct"]):
             txt = (f"In shooting range for {sm['minutes_in_range']:.1f} min: on average {100 - sm['hidden_with_keeper_pct']:.0f} % of "
                    f"the goal exposed ({100 - sm['hidden_outfield_pct']:.0f} % without the keeper).")
@@ -826,16 +930,16 @@ def goal_mouth(res, out: Path) -> Path | None:
         if sm["shots"]:
             txt += (f"\nAt the {int(sm['shots'])} shot{'s' if sm['shots'] != 1 else ''}: {100 - sm['hidden_with_keeper_at_shots_pct']:.0f} % "
                     f"exposed on average; {int(g['aimed_at_open_part'].sum()) if len(g) else 0} aimed at an exposed part.")
-        fig.text(0.04 + 0.48 * k, 0.25, "\n".join(sum((textwrap.wrap(t_, 95) for t_ in txt.split("\n")), [])), fontsize=9.5,
-                 color=INK, va="top")
+        fig.text(0.26 + 0.48 * k, 0.33, "\n".join(sum((textwrap.wrap(t_, 88) for t_ in txt.split("\n")), [])), fontsize=9.5,
+                 color=INK, va="top", ha="center", multialignment="center")
     sm_ = plt.cm.ScalarMappable(cmap=RYG.reversed(), norm=norm)
-    cax = fig.add_axes([0.08, 0.13, 0.36, 0.02])
+    cax = fig.add_axes([0.10, 0.15, 0.34, 0.02])
     cb = fig.colorbar(sm_, cax=cax, orientation="horizontal")
     cb.set_label(f"share of the time this part of the goal was exposed (%); yellow = the average, {c_:.0f} %", fontsize=9, color=INK2)
     cb.outline.set_visible(False)
     fig.legend(handles=[Line2D([], [], marker="^", ls="", color=LEVEL_COLOR[k_], markeredgecolor=INK, markersize=9, label=lab)
                         for k_, lab in ((2, "shot off target"), (3, "shot on target"))] + [ball_handle("goal")],
-               loc="lower right", frameon=False, ncol=3, bbox_to_anchor=(0.95, 0.11), fontsize=9)
+               loc="lower right", frameon=False, ncol=3, bbox_to_anchor=(0.93, 0.135), fontsize=9)
     return _save(fig, out, "10_goal_mouth")
 
 
@@ -935,19 +1039,20 @@ def block_gif(res, out: Path) -> Path | None:
     ln = np.array([f["teams"][d]["length"] for f in frames for d in f["teams"]], float)
     images = []
     for f in frames:
-        fig = plt.figure(figsize=(12.8, 7.2), dpi=80, facecolor="white")
-        fig.text(0.03, 0.955, "How did the defensive block move through the match?", fontsize=17, weight="bold", color=INK, va="top")
-        fig.text(0.03, 0.905, "\n".join(textwrap.wrap(
+        fig = plt.figure(figsize=(W_IN, H_IN), dpi=DPI, facecolor="white")   # v1.7.1: the size of every other page
+        fig.text(0.5, 0.96, "How did the defensive block move through the match?", fontsize=17, weight="bold", color=INK, va="top",
+                 ha="center")
+        fig.text(0.5, 0.905, "\n".join(textwrap.wrap(
             f"Median positions of the outfield players over the {BLOCK_WINDOW_MIN:.0f} minutes up to {f['clock']}, while the "
             "opponent had the ball. Our goal on the left. Lines: the estimated back, middle and front groups. Boxes: red = the "
             "deepest back line / longest block of the match, yellow = the average, green = the highest / most compact.", 150)),
-                 fontsize=10.5, color=INK2, va="top")
+                 fontsize=10, color=INK2, va="top", ha="center", multialignment="center")
         for k, d in enumerate((True, False)):
-            ax = fig.add_axes([0.03 + 0.485 * k, 0.24, 0.455, 0.58])
-            pitch(ax, m.L, m.W, xmax=12.0)
+            ax = fig.add_axes([0.035 + 0.485 * k, 0.25, 0.445, 0.56])
+            pitch(ax, m.L, m.W)                              # v1.7: the whole pitch, a high block stays in the frame
             colr = DEF_COLOR if d else ATT_COLOR
             tm = f["teams"].get(d)
-            ax.set_title(f"{m.team(d)} defending", loc="left", fontsize=12.5, weight="bold", color=INK)
+            ax.set_title(f"{m.team(d)} defending", loc="center", fontsize=12.5, weight="bold", color=INK)
             if tm is None:
                 ax.text(-m.L / 4, 0, "the opponent hardly had the ball", ha="center", color=INK2)
                 continue
@@ -956,19 +1061,19 @@ def block_gif(res, out: Path) -> Path | None:
                 if np.isfinite(tm[key]):
                     x = tm[key] - m.L / 2
                     ax.plot([x, x], [-m.W / 2, m.W / 2], color=colr, lw=1.3, ls=ls, alpha=0.8, zorder=2)
-            ax.scatter(np.minimum(tm["x"], 12.0), tm["y"], s=190, color=colr, edgecolor="white", lw=1.5, zorder=4)
+            ax.scatter(tm["x"], tm["y"], s=150, color=colr, edgecolor="white", lw=1.5, zorder=4)
             for c, x, y in zip(tm["cols"], tm["x"], tm["y"]):
                 num = m.roster.at[m.pids[c], "number"]
                 if pd.notna(num):
-                    ax.text(min(x, 12.0), y, f"{int(num)}", ha="center", va="center", fontsize=7.5, color="white", weight="bold", zorder=5)
+                    ax.text(x, y, f"{int(num)}", ha="center", va="center", fontsize=7.5, color="white", weight="bold", zorder=5)
             gb = grade([tm["back"]], "high", centre=float(np.nanmean(hb)), lo=float(np.nanmin(hb)), hi=float(np.nanmax(hb)))[0]
             gl = grade([tm["length"]], "low", centre=float(np.nanmean(ln)), lo=float(np.nanmin(ln)), hi=float(np.nanmax(ln)))[0]
             for j, (lab, v, g_) in enumerate((("back line from goal", tm["back"], gb), ("block length", tm["length"], gl),
                                                ("block width", tm["width"], np.nan))):
                 cc = RYG(g_) if np.isfinite(g_) else "#f0f0f0"
-                fig.text(0.05 + 0.485 * k + 0.145 * j, 0.185, f"{v:.0f} m", fontsize=14, weight="bold", color=text_on(cc),
+                fig.text(0.09 + 0.485 * k + 0.13 * j, 0.19, f"{v:.0f} m", fontsize=14, weight="bold", color=text_on(cc),
                          bbox=dict(boxstyle="round,pad=0.3", fc=cc, ec="none"))
-                fig.text(0.05 + 0.485 * k + 0.145 * j, 0.15, lab, fontsize=8.5, color=INK2)
+                fig.text(0.09 + 0.485 * k + 0.13 * j, 0.155, lab, fontsize=8.5, color=INK2)
         # the time line: the window, the goals, the breaks of each team
         tx = fig.add_axes([0.06, 0.05, 0.88, 0.06])
         tx.axvspan(f["minute"] - BLOCK_WINDOW_MIN, f["minute"], color="#dfe7f2", zorder=0)
@@ -1011,6 +1116,27 @@ def _team_frame(ax, m, d, i, window, title, marker=None, receiver=None, names=Tr
     _frame(ax, m, d, i, {"receiver": receiver, "marker": marker}, title, window, names)
 
 
+PAGE_KIND = {"goal": "Goal conceded: where did it go wrong?", "good": "Good decision", "danger": "Dangerous break"}
+
+
+def pick_moments(ev: pd.DataFrame, n: int = 3) -> pd.DataFrame:
+    """The n passes to show: the goals conceded first (the last evaluated break before each goal, at most n - 1 when a good
+    decision exists), then the best good decision (he chose the best option, no shot followed, the largest gain over staying),
+    then the most dangerous of the rest. Adds `page` = goal / good / danger."""
+    if ev.empty:
+        return ev.assign(page=[])
+    best_val = ev[[f"danger_{c}" for c in ("stay", "press", "man", "cover", "drop")]].min(axis=1)
+    ev = ev.assign(gain=ev["danger_stay"] - best_val)
+    good = ev[ev["chosen_is_best"].astype(bool) & (ev["level"] < 2) & (ev["chosen"] != "0")].sort_values("gain", ascending=False)
+    goals = ev[ev["level"] >= 4].sort_values("t1").groupby("possession").tail(1)
+    take = goals.head(n - 1 if len(good) else n).assign(page="goal")
+    if len(good) and len(take) < n:
+        take = pd.concat([take, good.head(1).assign(page="good")])
+    rest = ev[~ev.index.isin(take.index)].sort_values(["level", "t1"], ascending=[False, True])
+    take = pd.concat([take, rest.head(n - len(take)).assign(page="danger")])
+    return take.head(n)
+
+
 def decision_pages(res, out: Path, n: int = 3) -> list:
     """For the most dangerous passes that broke a line, the whole team on the pitch in three steps: information (1 s before the
     pass: what the marker had around him, his field of view), decision (the pass: where each option would have taken him and
@@ -1021,7 +1147,8 @@ def decision_pages(res, out: Path, n: int = 3) -> list:
         return []
     ev = dz[dz["state"] == "evaluated"].merge(br[["level", "t0", "t1", "receiver", "outcome", "line", "possession", "kind"]],
                                                left_on="break", right_index=True)
-    ev = ev.sort_values(["level", "t1"], ascending=[False, True]).head(n)
+    ev = ev.assign(brk=ev["break"])
+    ev = pick_moments(ev, n)
     vmax = dec.max_speed(m)
     R = res.press["value"]
     shots = res.goalmouth["shots"] if len(res.goalmouth["shots"]) else pd.DataFrame()
@@ -1034,19 +1161,17 @@ def decision_pages(res, out: Path, n: int = 3) -> list:
         X0, Y0, _, _ = m.norm(d, i0)
         yc = float(np.clip(by1 if np.isfinite(by1) else 0.0, -m.W / 2 + 22, m.W / 2 - 22))
         window = ((-m.L / 2 - 2, -m.L / 2 + 60), (yc - 23, yc + 23))
-        fig = _page(f"{r.clock} · {r.defending} defending · {name_pos(m, r.marker)}: information, decision, execution",
+        fig = _page(f"{PAGE_KIND[r.page]} · {r.clock} · {r.defending} defending · {name_pos(m, r.marker)}",
                     f"{str(r.outcome).capitalize()} after a {r.kind} that broke the {r.line}. The whole team in three steps. "
                     "Information: 1 s before the pass. Decision: the pass, with where each option would have taken him and the danger "
                     "it leaves (EXPERIMENTAL model). Execution: the reception, where he really was.",
-                    "Blue: the defending team (short lines: head direction, body-pose matches). Orange: the attackers. White: the ball. "
-                    "Circled: receiver (orange), marker (blue); shaded: 90 deg either side of his head. Letters: the options (A press, "
-                    "B his man, C cover, D drop), coloured by the danger they leave. "
+                    "Blue: defenders (lines: head, pose matches); orange: attackers; white: ball. Circled: receiver, marker; shaded: "
+                    "90 deg either side of his head. A press, B his man, C cover, D drop, coloured by the danger they leave. "
                     "Dashed: estimated back line; dotted: middle line. Danger = the share of the goal-weighted space between the ball "
-                    "and our goal the attackers would reach first (pitch control x goal angle, top speed measured, reaction and spread "
-                    "from the literature); it leans towards dropping.")
+                    "and our goal the attackers would reach first (pitch control x goal angle); it leans towards dropping.")
         for j, (i, lab) in enumerate(((ib, "1. Information: 1 s before the pass"), (i0, "2. Decision: the pass"),
                                       (i1, "3. Execution: the reception"))):
-            ax = fig.add_axes([0.02 + 0.33 * j, 0.33, 0.31, 0.50])
+            ax = fig.add_axes([0.02 + 0.33 * j, 0.34, 0.31, 0.49])
             _team_frame(ax, m, d, i, window, lab, marker=r.marker, receiver=r.receiver, names=j != 1)
             if j == 1 and np.isfinite(vmax):                 # the options: where he could be at the reception, coloured by danger
                 tau = max((m.frames[i1] - m.frames[i0]) / config.FPS, 1 / config.FPS)
@@ -1075,7 +1200,7 @@ def decision_pages(res, out: Path, n: int = 3) -> list:
                     ax.text(0.0, -0.04, "dashed circle: where the chosen option would have put him at full speed", transform=ax.transAxes,
                             fontsize=7.5, color=INK2, va="top")
         # the options as bars, and the execution in numbers
-        cx = fig.add_axes([0.17, 0.115, 0.27, 0.16])
+        cx = fig.add_axes([0.17, 0.10, 0.27, 0.16])
         labs, vals = [], []
         for k, lab in OPTION_ORDER:
             v = getattr(r, f"danger_{OPTION_COL[k]}")
@@ -1096,23 +1221,22 @@ def decision_pages(res, out: Path, n: int = 3) -> list:
         for s_ in ("bottom", "left"):
             cx.spines[s_].set_visible(False)
         cx.tick_params(axis="y", length=0)
-        cx.set_title("Decision: danger after each option (points; green = lowest)", loc="left", fontsize=10, weight="bold", color=INK)
+        cx.set_title("Decision: danger after each option (points; green = lowest)", loc="center", fontsize=10, weight="bold", color=INK)
         de = r.decision_efficiency
-        txt = [f"Decision efficiency: {'not computed (no option changed the danger)' if not np.isfinite(de) else f'{100 * de:.0f} %'} "
-               "((stay - chosen) / (stay - best))",
-               f"Execution: his real position {100 * r.execution_loss:+.1f} points v the chosen option at full speed "
-               "(above 0: he did less than it allowed)"]
+        txt = [f"Decision efficiency: {'not computed (no option changed the danger)' if not np.isfinite(de) else f'{100 * de:.0f} %'}",
+               f"Execution: real position {100 * r.execution_loss:+.1f} points v the chosen option at full speed"]
         if pd.notna(r.group_best_player):
-            txt.append(f"His line: {name_pos(m, r.group_best_player)} could have lowered the danger most "
-                       f"({100 * r.group_best_gain:.1f} points)")
+            txt.append(f"Line: {name_pos(m, r.group_best_player)} could have lowered it most ({100 * r.group_best_gain:.1f} points)")
+        if r.page == "goal":                                 # what was observed at this break (the factors present)
+            txt.insert(0, "Observed: " + (causes_of(br.loc[r.brk]) or "none of the measured factors"))
         shs = shots[shots["episode"] == r.possession] if len(shots) and "episode" in shots else pd.DataFrame()
         if len(shs):
             s0 = shs.iloc[0]
-            txt.append(f"At the shot ({s0['clock']}): {s0['exposed_pct']:.0f} % of the goal exposed; nearest to the shot line: "
-                       f"{name_pos(m, s0['nearest_to_shot_line'])} ({s0['nearest_to_shot_line_m']:.1f} m)"
-                       + ("; goal" if bool(s0["goal"]) else ""))
-        fig.text(0.50, 0.27, "Execution", fontsize=10, weight="bold", color=INK, va="top")
-        fig.text(0.50, 0.245, "\n".join(textwrap.fill(t_, 92) for t_ in txt), fontsize=8.6, color=INK, va="top", linespacing=1.35)
+            txt.append(f"{'Goal' if bool(s0['goal']) else 'Shot'} ({s0['clock']}): {s0['exposed_pct']:.0f} % of the goal exposed; "
+                       f"nearest to the shot line {name_pos(m, s0['nearest_to_shot_line'])} ({s0['nearest_to_shot_line_m']:.1f} m)")
+        fig.text(0.50, 0.285, "What went wrong, and how it was carried out" if r.page == "goal" else "Execution", fontsize=10,
+                 weight="bold", color=INK, va="top")
+        fig.text(0.50, 0.26, "\n".join(textwrap.fill(t_, 100) for t_ in txt), fontsize=8.3, color=INK, va="top", linespacing=1.3)
         paths.append(_save(fig, out, f"12_decision_{rank}"))
     return paths
 
