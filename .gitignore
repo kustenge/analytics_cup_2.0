@@ -1,5 +1,5 @@
-# Only the code, the README (and its two figures), the licence and the dependency files go to git; everything else stays local:
-# the SkillCorner data (data/), the outputs (outputs/), virtual environments, caches, tests and editor files.
+# Only the code, the README, the licence, the dependency files and the charts of the analysis go to git; everything else
+# stays local: the SkillCorner data (data/), virtual environments, caches, tests and editor files.
 /*
 !/.gitignore
 !/README.md
@@ -14,3 +14,9 @@
 /figures/*
 !/figures/figure_1.png
 !/figures/figure_2.png
+# from the outputs of the analysis, only the charts (so that the README can show them)
+!/outputs/
+/outputs/*
+!/outputs/*/
+/outputs/*/*
+!/outputs/*/charts/
